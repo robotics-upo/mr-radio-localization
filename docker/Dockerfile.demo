@@ -1,0 +1,76 @@
+# Headless replication image for robotics-upo/mr-radio-localization (ICRA 2026).
+#
+# The localization stack only (no PX4, no Gazebo). It replays the authors'
+# real-world bag (Table II, "Dataset") and scores it with the authors' own
+# utils/plot_data.py. CPU only.
+#
+# Build (from the repository root):
+#   docker build -f docker/Dockerfile.demo -t mr-radio-localization:demo .
+#
+# Data (2.2 GB download, 4.7 GB extracted, CC BY-SA 4.0):
+#   bash docker/demo/fetch_dataset.sh <data>
+#
+# Run (about 5 minutes, the bag is played in real time):
+#   mkdir -p <out> && chmod a+w <out>
+#   docker run --rm --shm-size=1g -v <data>:/data:ro -v <out>:/out \
+#     mr-radio-localization:demo
+#
+# Build argument: BUILD_TYPE (default empty = plain `colcon build`, as in the
+# README; `Release` gives an optimised build).
+# Build argument: RADAR_HISTORY_FIX (default 0). With 1, each keyframe keeps its
+# own radar scan. In the published code all keyframes share one cloud, so the
+# scan matching always compares a scan with itself.
+FROM ros:jazzy-ros-base
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git build-essential cmake libeigen3-dev libceres-dev libomp-dev \
+      libpcl-dev libqt5opengl5-dev libopencv-dev libboost-date-time-dev \
+      python3-numpy python3-pandas python3-scipy python3-matplotlib \
+      ros-jazzy-sophus ros-jazzy-pcl-ros ros-jazzy-pcl-conversions \
+      ros-jazzy-tf2-geometry-msgs ros-jazzy-tf2-eigen ros-jazzy-angles \
+      ros-jazzy-visualization-msgs ros-jazzy-rosbag2-storage-default-plugins \
+ && rm -rf /var/lib/apt/lists/*
+
+# small_gicp: the last release before this repository's commit (16 July 2026).
+RUN git clone --depth 1 -b v1.0.1 https://github.com/koide3/small_gicp /opt/small_gicp \
+ && cmake -S /opt/small_gicp -B /opt/small_gicp/build -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build /opt/small_gicp/build -j3 \
+ && cmake --install /opt/small_gicp/build && ldconfig \
+ && rm -rf /opt/small_gicp
+
+# Radar pre-processing (branch arco-drone-integration) and UWB messages, pinned.
+# The upstream docker/Dockerfile does not install the radar package.
+ARG RADAR_COMMIT=f4ff94edc4b69f82b6b58531d48136825f7b3371
+ARG ELIKO_COMMIT=594f897
+RUN mkdir -p /ws/src \
+ && git clone -b arco-drone-integration https://github.com/robotics-upo/4D-Radar-Odom.git /ws/src/4D-Radar-Odom \
+ && git -C /ws/src/4D-Radar-Odom checkout -q "${RADAR_COMMIT}" \
+ && git clone https://github.com/robotics-upo/eliko_ros.git /ws/src/eliko_ros \
+ && git -C /ws/src/eliko_ros checkout -q "${ELIKO_COMMIT}"
+
+COPY uwb_localization /ws/src/uwb_localization
+COPY utils /ws/utils
+
+ARG RADAR_HISTORY_FIX=0
+RUN if [ "${RADAR_HISTORY_FIX}" = 1 ]; then \
+      sed -i -E 's/\*\((agv|uav)_measurements_\.radar_scan\) = \*\((agv|uav)_radar_cloud_\);/\1_measurements_.radar_scan = std::make_shared<Cloud>(*\2_radar_cloud_);/' \
+        /ws/src/uwb_localization/src/poseOptimization.cpp \
+      && [ "$(grep -c 'make_shared<Cloud>' /ws/src/uwb_localization/src/poseOptimization.cpp)" = 4 ]; \
+    fi
+
+ARG BUILD_TYPE=
+RUN source /opt/ros/jazzy/setup.bash && cd /ws \
+ && MAKEFLAGS=-j3 colcon build --parallel-workers 1 \
+      --packages-up-to uwb_localization radar_odom \
+      --cmake-args -DBUILD_TESTING=OFF ${BUILD_TYPE:+-DCMAKE_BUILD_TYPE=${BUILD_TYPE}}
+
+COPY docker/demo /ws/demo
+
+RUN useradd -m demo && mkdir -p /data /out && chown demo:demo /out
+USER demo
+WORKDIR /home/demo
+ENV MPLBACKEND=Agg HOME=/home/demo
+CMD ["bash", "/ws/demo/run_demo.sh"]
