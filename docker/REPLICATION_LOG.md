@@ -15,7 +15,7 @@ data: "downloaded: the authors' real-world bag, Harvard Dataverse doi:10.7910/DV
 demo: replays the real-world UGV-UAV bag in real time through the full stack (UWB transform, radar pre-processing, pose graph) and scores it with the authors' plot_data.py against Table II (Dataset) and Fig. 7
 run_command: "docker build -f docker/Dockerfile.demo -t mr-radio-localization:demo . && bash docker/demo/fetch_dataset.sh <data> && docker run --rm --shm-size=1g -v <data>:/data:ro -v <out>:/out mr-radio-localization:demo"
 result: partial
-result_detail: "published code fails the preset limits (paper + 25 %) in all 7 runs: UAV ATE 1.66-3.44 m vs 1.44, UGV 1.01-2.46 m vs 0.94; all radar keyframes share one cloud, so GICP compares a scan with itself; with that fixed (4 lines, optimised build) UAV 1.33 m / 4.3 deg and UGV 1.12 m / 12-13 deg vs 1.44 / 5.74 and 0.94 / 11.4 (2 runs); UWB transform 1.0 m / 4.5 deg from the first true poses vs about 1.1 / 5; the scored relative translation (config prior as reference) still fails; simulated missions not run"
+result_detail: "published code fails the preset limits (paper + 25 %) in all 7 runs: UAV ATE 1.66-3.44 m vs 1.44, UGV 1.01-2.46 m vs 0.94; all radar keyframes share one cloud, so GICP compares a scan with itself; with that fixed (4 lines, optimised build) UAV 1.33 m / 4.3 deg and UGV 1.12 m / 12-13 deg vs 1.44 / 5.74 and 0.94 / 11.4 (3 runs); UWB transform 1.0 m / 4.5 deg from the first true poses vs about 1.1 / 5; the scored relative translation (config prior as reference) still fails; simulated missions not run"
 fixes: "new headless Dockerfile without PX4/Gazebo and with the missing radar package; small_gicp, 4D-Radar-Odom and eliko_ros pinned; bag path as launch argument (upstream names an .mcap that is not the published file); odometry origins of plot_data.py set to the dataset; optional build arguments for Release and for the radar history fix (off by default)"
 image_size: 4.6 GB
 build_minutes: 9
@@ -72,10 +72,11 @@ The result is `partial`: the published code fails, the match needs a fix, and th
 | Release, radar off | 1.35 | 4.41 | 1.12 | 12.7 | 1.64 m, 4.7 deg | 1.03 m, 4.6 deg | FAIL |
 | Release, radar fix, run 1 | 1.34 | 4.33 | 1.12 | 12.1 | 1.62 m, 4.7 deg | 1.01 m, 4.5 deg | FAIL |
 | Release, radar fix, run 2 | 1.33 | 4.25 | 1.11 | 13.0 | 1.63 m, 4.7 deg | 1.01 m, 4.6 deg | FAIL |
+| Release, radar fix, run 3 (built with the two build arguments) | 1.36 | 4.41 | 1.12 | 11.7 | 1.62 m, 4.6 deg | 1.01 m, 4.5 deg | FAIL |
 | Author's repository, run 1 | 1.25 | 5.08 | 1.17 | 13.6 | 1.63 m, 4.7 deg | 1.01 m, 4.6 deg | FAIL |
 | Author's repository, run 2 | 1.22 | 4.33 | 1.15 | 13.1 | 1.63 m, 4.7 deg | 1.01 m, 4.5 deg | FAIL |
 
-The last five rows fail only on the scored relative translation (limit 1.375 m).
+The last six rows fail only on the scored relative translation (limit 1.375 m).
 
 Solver runs and mean time per solve (Table III, "Dataset"; our times are only indicative, the host was shared):
 
@@ -145,3 +146,4 @@ A run takes about 4.5 minutes and leaves the figures, CSV files and logs in `<ou
 - Corrected: this repository is the fork. GitHub gives `amartinezsilva/mr-radio-localization`, the first author's repository, as its parent; that one is 42 commits ahead and has the radar fix.
 - The result stays `partial`. The published code misses Table II, and the two versions that meet its four values are a patched one and the author's newer code, both run with an optimised build. The scored relative translation fails everywhere because of the reference chosen before the runs; it was not changed. The simulated missions were not run.
 - Raw odometry placed at the true start pose is more accurate than the pose graph for the UAV. The comparison is not like for like, since the method does not know that pose.
+- Run 3 of the radar fix was added during the PR preparation, to test the build arguments given in the pull request.
